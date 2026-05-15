@@ -1,0 +1,42 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "crud-example.fullname" . }}
+  labels:
+    {{- include "crud-example.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: crud-example.rules
+      rules:
+        # Алерт #1: высокий процент 5xx ответов.
+        # Считаем: доля 5xx в общем количестве запросов за последние 5 минут > 5%.
+        - alert: CrudExampleHighErrorRate
+          expr: |
+            sum(rate(http_requests_total{status=~"5..", app_kubernetes_io_name="crud-example"}[5m]))
+              /
+            sum(rate(http_requests_total{app_kubernetes_io_name="crud-example"}[5m]))
+              > 0.05
+          for: 2m
+          labels:
+            severity: warning
+            app: crud-example
+          annotations:
+            summary: "Высокий процент 5xx у crud-example"
+            description: "Доля 5xx > 5% последние 2 минуты. Сейчас: {{ "{{ $value | humanizePercentage }}" }}."
+
+        # Алерт #2: приложение недоступно — нет ни одного готового пода.
+        - alert: CrudExampleAppDown
+          expr: |
+            absent(up{job="crud-example"} == 1)
+          for: 1m
+          labels:
+            severity: critical
+            app: crud-example
+          annotations:
+            summary: "crud-example недоступен"
+            description: "Prometheus не видит ни одного живого target для crud-example уже 1 минуту."
+{{- end }}

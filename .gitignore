@@ -1,0 +1,14 @@
+# Go
+app/bin/
+*.test
+*.out
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Helm
+*.tgz
+helm/crud-example/charts/

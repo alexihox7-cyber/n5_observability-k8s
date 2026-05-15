@@ -1,0 +1,48 @@
+replicaCount: 2
+
+image:
+  repository: crud-example
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+  # Имя порта обязательно — на него ссылается ServiceMonitor.
+  portName: http
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+# Настройки для ServiceMonitor (CRD из kube-prometheus-stack).
+serviceMonitor:
+  enabled: true
+  # Этот label нужен, чтобы оператор Prometheus подхватил ServiceMonitor.
+  # В kube-prometheus-stack по умолчанию селектор смотрит на release=<helm-release-name>.
+  # У нас релиз называется "monitoring".
+  additionalLabels:
+    release: monitoring
+  interval: 15s
+  path: /metrics
+
+# PrometheusRule с алертами.
+prometheusRule:
+  enabled: true
+  additionalLabels:
+    release: monitoring
+
+probes:
+  liveness:
+    path: /health
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  readiness:
+    path: /health
+    initialDelaySeconds: 2
+    periodSeconds: 5

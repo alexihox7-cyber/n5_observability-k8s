@@ -1,0 +1,161 @@
+# Values для kube-prometheus-stack.
+# Устанавливается командой:
+#   helm install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace \
+#     -f helm/monitoring-values.yaml
+
+# ---------- Prometheus ----------
+prometheus:
+  prometheusSpec:
+    # КЛЮЧЕВАЯ настройка для задания.
+    # Если оставить true (дефолт), оператор будет искать ServiceMonitor только
+    # с label release=<имя релиза> — нашёл бы, но из-за nil-фильтра ограничивает namespace.
+    # Ставим false, чтобы оператор смотрел все ServiceMonitor, которые попадают под селектор,
+    # независимо от namespace.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+
+    # Селектор: смотрим все ServiceMonitor с label release=monitoring
+    # (наш чарт его проставляет через values.serviceMonitor.additionalLabels).
+    serviceMonitorSelector:
+      matchLabels:
+        release: monitoring
+    ruleSelector:
+      matchLabels:
+        release: monitoring
+
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+
+    retention: 6h     # для локального kind хватит
+
+  service:
+    type: ClusterIP   # port-forward'им из README
+
+# ---------- Alertmanager ----------
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+
+# ---------- Grafana ----------
+grafana:
+  adminUser: admin
+  adminPassword: admin123        # для локалки, в проде так не делать
+
+  service:
+    type: ClusterIP              # port-forward'им
+
+  # Datasource Prometheus добавляется чартом автоматически,
+  # но фиксируем явно — пригодится при дебаге.
+  defaultDashboardsEnabled: true
+
+  # Provisioning нашего кастомного дашборда через sidecar.
+  # Sidecar смотрит ConfigMap с label grafana_dashboard=1 и подсасывает его.
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+
+  # Дашборд провижится через отдельный ConfigMap с label grafana_dashboard=1.
+  # Sidecar Grafana подхватит его и положит в раздел Dashboards автоматически.
+  # Объявляем ConfigMap прямо тут как extraObject — чтобы всё ехало одной helm-командой.
+  extraObjects:
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: crud-example-dashboard
+        labels:
+          grafana_dashboard: "1"
+      data:
+        crud-example.json: |-
+          {
+            "annotations": { "list": [] },
+            "editable": true,
+            "gnetId": null,
+            "graphTooltip": 0,
+            "panels": [
+              {
+                "type": "timeseries",
+                "title": "RPS (запросов в секунду) по статусам",
+                "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+                "targets": [
+                  {
+                    "expr": "sum by (status) (rate(http_requests_total{job=\"crud-example\"}[1m]))",
+                    "legendFormat": "{{`{{status}}`}}",
+                    "refId": "A"
+                  }
+                ],
+                "datasource": { "type": "prometheus", "uid": "prometheus" }
+              },
+              {
+                "type": "timeseries",
+                "title": "Процент 5xx ошибок",
+                "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+                "targets": [
+                  {
+                    "expr": "sum(rate(http_requests_total{status=~\"4..|5..\",job=\"crud-example\"}[5m])) / sum(rate(http_requests_total{job=\"crud-example\"}[5m]))",
+                    "legendFormat": "error ratio",
+                    "refId": "A"
+                  }
+                ],
+                "fieldConfig": {
+                  "defaults": { "unit": "percentunit" }
+                },
+                "datasource": { "type": "prometheus", "uid": "prometheus" }
+              },
+              {
+                "type": "timeseries",
+                "title": "Латентность p95 / p50 (секунды)",
+                "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+                "targets": [
+                  {
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"crud-example\"}[5m])))",
+                    "legendFormat": "p95",
+                    "refId": "A"
+                  },
+                  {
+                    "expr": "histogram_quantile(0.50, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"crud-example\"}[5m])))",
+                    "legendFormat": "p50",
+                    "refId": "B"
+                  }
+                ],
+                "fieldConfig": {
+                  "defaults": { "unit": "s" }
+                },
+                "datasource": { "type": "prometheus", "uid": "prometheus" }
+              }
+            ],
+            "refresh": "10s",
+            "schemaVersion": 38,
+            "tags": ["crud-example"],
+            "time": { "from": "now-15m", "to": "now" },
+            "title": "crud-example overview",
+            "uid": "crud-example-overview",
+            "version": 1
+          }
+
+# Опционально — отключаем то, что на kind лишний раз грузит ноду.
+# kubeEtcd / kubeControllerManager / kubeScheduler в kind по дефолту недоступны
+# как отдельные таргеты, и Prometheus будет ругаться на DOWN.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

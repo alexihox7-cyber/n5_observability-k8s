@@ -1,0 +1,24 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "crud-example.fullname" . }}
+  labels:
+    {{- include "crud-example.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # Селектор должен совпадать с labels у Service.
+  selector:
+    matchLabels:
+      {{- include "crud-example.selectorLabels" . | nindent 6 }}
+  # Скрейпим во всех namespace, где живёт наш Service.
+  # Можно сузить до конкретного namespace через namespaceSelector.matchNames, но для домашки ок.
+  namespaceSelector:
+    any: true
+  endpoints:
+    - port: {{ .Values.service.portName }}      # ссылается на name: http в Service
+      path: {{ .Values.serviceMonitor.path }}
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}
